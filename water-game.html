@@ -820,17 +820,17 @@
             spawnWaterParticles() {
                 if (!this.waterSource.active || this.waterAmount <= 0) return;
                 
-                const spawnRate = 3;
+                const spawnRate = 4;
                 for (let i = 0; i < spawnRate; i++) {
                     if (this.particles.length < this.maxParticles && this.waterAmount > 0) {
-                        const angle = Math.random() * Math.PI * 2;
-                        const speed = 1 + Math.random() * 2;
+                        // 水从水源向下流出，带有轻微的水平随机性
+                        const horizontalSpread = (Math.random() - 0.5) * 2;
                         this.particles.push({
-                            x: this.waterSource.x + (Math.random() - 0.5) * 20,
-                            y: this.waterSource.y + 15,
-                            vx: Math.cos(angle) * speed,
-                            vy: Math.sin(angle) * speed + 2,
-                            radius: 4,
+                            x: this.waterSource.x + (Math.random() - 0.5) * 15,
+                            y: this.waterSource.y + 20,
+                            vx: horizontalSpread,
+                            vy: 1 + Math.random() * 1.5,
+                            radius: 5,
                             life: 1
                         });
                         this.waterAmount -= 0.1;
@@ -846,19 +846,112 @@
                 return cell.type === 'obstacle' || (cell.type === 'dirt' && !cell.digged);
             }
             
-            updateParticles() {
-                const gravity = 0.4;
-                const friction = 0.95;
-                const maxSpeed = 8;
+            isCellPassable(gridX, gridY) {
+                if (gridX < 0 || gridX >= this.gridCols || gridY < 0 || gridY >= this.gridRows) {
+                    return false;
+                }
+                const cell = this.grid[gridY][gridX];
+                return cell.type === 'empty' || cell.type === 'pipe' || (cell.type === 'dirt' && cell.digged);
+            }
+            
+            calculatePressure() {
+                // 初始化压力网格
+                this.pressureGrid = [];
+                for (let y = 0; y < this.gridRows; y++) {
+                    this.pressureGrid[y] = [];
+                    for (let x = 0; x < this.gridCols; x++) {
+                        this.pressureGrid[y][x] = 0;
+                    }
+                }
                 
-                // 粒子间相互作用
-                this.interactParticles();
+                // 计算每个网格单元的水粒子数量
+                for (const p of this.particles) {
+                    const gridX = Math.floor(p.x / this.gridSize);
+                    const gridY = Math.floor(p.y / this.gridSize);
+                    
+                    if (gridX >= 0 && gridX < this.gridCols && gridY >= 0 && gridY < this.gridRows) {
+                        this.pressureGrid[gridY][gridX] += 1;
+                    }
+                }
+                
+                // 应用静水压力（深度越深压力越大）
+                for (let y = 0; y < this.gridRows; y++) {
+                    for (let x = 0; x < this.gridCols; x++) {
+                        if (this.pressureGrid[y][x] > 0) {
+                            this.pressureGrid[y][x] += y * 0.5;
+                        }
+                    }
+                }
+            }
+            
+            getPressureGradient(gridX, gridY) {
+                if (!this.pressureGrid) return { dx: 0, dy: 0 };
+                
+                let dx = 0;
+                let dy = 0;
+                
+                // 检查周围8个方向的压力差
+                const directions = [
+                    { dx: -1, dy: 0, weight: 1 },
+                    { dx: 1, dy: 0, weight: 1 },
+                    { dx: 0, dy: -1, weight: 0.5 },
+                    { dx: 0, dy: 1, weight: 1.5 },
+                    { dx: -1, dy: -1, weight: 0.3 },
+                    { dx: 1, dy: -1, weight: 0.3 },
+                    { dx: -1, dy: 1, weight: 0.8 },
+                    { dx: 1, dy: 1, weight: 0.8 }
+                ];
+                
+                const currentPressure = (gridX >= 0 && gridX < this.gridCols && gridY >= 0 && gridY < this.gridRows) 
+                    ? this.pressureGrid[gridY][gridX] : 0;
+                
+                for (const dir of directions) {
+                    const nx = gridX + dir.dx;
+                    const ny = gridY + dir.dy;
+                    
+                    if (nx >= 0 && nx < this.gridCols && ny >= 0 && ny < this.gridRows) {
+                        if (this.isCellPassable(nx, ny)) {
+                            const neighborPressure = this.pressureGrid[ny][nx];
+                            const pressureDiff = currentPressure - neighborPressure;
+                            
+                            if (pressureDiff > 0) {
+                                dx += dir.dx * pressureDiff * dir.weight;
+                                dy += dir.dy * pressureDiff * dir.weight;
+                            }
+                        }
+                    }
+                }
+                
+                return { dx, dy };
+            }
+            
+            updateParticles() {
+                const gravity = 0.35;
+                const friction = 0.98;
+                const maxSpeed = 6;
+                const pressureStrength = 0.15;
+                
+                // 计算压力场
+                this.calculatePressure();
                 
                 for (let i = this.particles.length - 1; i >= 0; i--) {
                     const p = this.particles[i];
                     
+                    // 获取当前网格位置
+                    const gridX = Math.floor(p.x / this.gridSize);
+                    const gridY = Math.floor(p.y / this.gridSize);
+                    
+                    // 应用压力梯度
+                    const gradient = this.getPressureGradient(gridX, gridY);
+                    p.vx += gradient.dx * pressureStrength;
+                    p.vy += gradient.dy * pressureStrength;
+                    
                     // 应用重力
                     p.vy += gravity;
+                    
+                    // 应用摩擦力
+                    p.vx *= friction;
+                    p.vy *= friction;
                     
                     // 限制最大速度
                     const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
@@ -875,17 +968,16 @@
                     let newX = p.x + p.vx;
                     let newY = p.y + p.vy;
                     
-                    // 分步碰撞检测，防止穿墙
-                    const steps = Math.ceil(Math.max(Math.abs(p.vx), Math.abs(p.vy)) / (this.gridSize / 2));
+                    // 分步碰撞检测
+                    const steps = Math.ceil(Math.max(Math.abs(p.vx), Math.abs(p.vy)) / 2);
+                    let collided = false;
+                    
                     for (let step = 1; step <= steps; step++) {
                         const t = step / steps;
                         const testX = oldX + p.vx * t;
                         const testY = oldY + p.vy * t;
                         
-                        const gridX = Math.floor(testX / this.gridSize);
-                        const gridY = Math.floor(testY / this.gridSize);
-                        
-                        // 检查多个点，更精确的碰撞
+                        // 检查粒子的多个点
                         const checkPoints = [
                             { x: testX, y: testY },
                             { x: testX - p.radius, y: testY },
@@ -894,47 +986,50 @@
                             { x: testX, y: testY + p.radius }
                         ];
                         
-                        let blocked = false;
+                        let isBlocked = false;
                         for (const point of checkPoints) {
                             const gx = Math.floor(point.x / this.gridSize);
                             const gy = Math.floor(point.y / this.gridSize);
                             if (this.isCellBlocked(gx, gy)) {
-                                blocked = true;
+                                isBlocked = true;
                                 break;
                             }
                         }
                         
-                        if (blocked) {
-                            // 检查是水平还是垂直碰撞
+                        if (isBlocked) {
+                            collided = true;
                             const prevT = (step - 1) / steps;
                             const prevX = oldX + p.vx * prevT;
                             const prevY = oldY + p.vy * prevT;
                             
-                            // 分别尝试水平和垂直移动
-                            const testOnlyX = oldX + p.vx * t;
-                            const testOnlyY = oldY + p.vy * t;
+                            // 检查具体是哪个方向被阻挡
+                            const gxPrev = Math.floor(prevX / this.gridSize);
+                            const gyPrev = Math.floor(prevY / this.gridSize);
                             
-                            const gxOnlyX = Math.floor(testOnlyX / this.gridSize);
-                            const gyOnlyX = Math.floor(prevY / this.gridSize);
+                            // 尝试水平移动（不垂直移动）
+                            const testHorizontalX = prevX + p.vx;
+                            const gxHorizontal = Math.floor(testHorizontalX / this.gridSize);
                             
-                            const gxOnlyY = Math.floor(prevX / this.gridSize);
-                            const gyOnlyY = Math.floor(testOnlyY / this.gridSize);
-                            
-                            // 水平方向被阻挡
-                            if (this.isCellBlocked(gxOnlyX, gyOnlyX)) {
-                                p.vx *= -0.3;
-                                newX = prevX;
-                            }
-                            
-                            // 垂直方向被阻挡
-                            if (this.isCellBlocked(gxOnlyY, gyOnlyY)) {
-                                p.vy *= -0.2;
-                                p.vx *= 0.9;
+                            if (!this.isCellBlocked(gxHorizontal, gyPrev)) {
+                                // 可以水平移动
+                                newX = testHorizontalX;
                                 newY = prevY;
+                                p.vy *= 0.3;
+                            } else {
+                                // 水平也被阻挡，尝试垂直移动
+                                const testVerticalY = prevY + p.vy;
+                                const gyVertical = Math.floor(testVerticalY / this.gridSize);
                                 
-                                // 如果在底部，增加摩擦力
-                                if (p.vy > 0) {
-                                    p.vx *= friction;
+                                if (!this.isCellBlocked(gxPrev, gyVertical)) {
+                                    newX = prevX;
+                                    newY = testVerticalY;
+                                    p.vx *= -0.5;
+                                } else {
+                                    // 完全被阻挡
+                                    newX = prevX;
+                                    newY = prevY;
+                                    p.vx *= -0.3;
+                                    p.vy *= -0.2;
                                 }
                             }
                             break;
@@ -961,7 +1056,7 @@
                         p.y = p.radius;
                         p.vy *= -0.5;
                     }
-                    if (p.y > this.height) {
+                    if (p.y > this.height + 50) {
                         this.particles.splice(i, 1);
                         continue;
                     }
@@ -995,9 +1090,9 @@
             }
             
             interactParticles() {
-                const interactionRadius = 15;
-                const repulsionStrength = 0.05;
-                const cohesionStrength = 0.02;
+                // 简化粒子交互，主要依赖压力系统
+                const repulsionRadius = 12;
+                const repulsionStrength = 0.1;
                 
                 for (let i = 0; i < this.particles.length; i++) {
                     const p1 = this.particles[i];
@@ -1009,26 +1104,18 @@
                         const dy = p2.y - p1.y;
                         const dist = Math.sqrt(dx * dx + dy * dy);
                         
-                        if (dist < interactionRadius && dist > 0) {
+                        if (dist < repulsionRadius && dist > 0) {
                             const nx = dx / dist;
                             const ny = dy / dist;
                             
-                            // 斥力
-                            const overlap = interactionRadius - dist;
+                            // 斥力 - 防止粒子重叠
+                            const overlap = repulsionRadius - dist;
                             const repulsion = overlap * repulsionStrength;
                             
                             p1.vx -= nx * repulsion;
                             p1.vy -= ny * repulsion;
                             p2.vx += nx * repulsion;
                             p2.vy += ny * repulsion;
-                            
-                            // 凝聚力（让水流更有整体性）
-                            if (dist > interactionRadius * 0.5) {
-                                p1.vx += nx * cohesionStrength;
-                                p1.vy += ny * cohesionStrength;
-                                p2.vx -= nx * cohesionStrength;
-                                p2.vy -= ny * cohesionStrength;
-                            }
                         }
                     }
                 }
