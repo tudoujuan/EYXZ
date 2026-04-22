@@ -597,13 +597,13 @@
                 const level = this.levels[levelNum - 1];
                 if (!level) return;
                 
-                // 初始化网格
+                // 初始化网格 - 所有区域默认为障碍物
                 this.grid = [];
                 for (let y = 0; y < this.gridRows; y++) {
                     this.grid[y] = [];
                     for (let x = 0; x < this.gridCols; x++) {
                         this.grid[y][x] = {
-                            type: 'empty',
+                            type: 'obstacle',
                             digged: false,
                             isDiggable: false
                         };
@@ -679,6 +679,21 @@
                     active: false
                 };
                 
+                // 为水源下方创建可通过的区域，确保水能流下来
+                const sourceGridX = Math.floor(level.waterSource.x / this.gridSize);
+                const sourceGridY = Math.floor(level.waterSource.y / this.gridSize);
+                for (let dy = 0; dy < 5; dy++) {
+                    for (let dx = -2; dx <= 2; dx++) {
+                        const gx = sourceGridX + dx;
+                        const gy = sourceGridY + dy;
+                        if (gy >= 0 && gy < this.gridRows && gx >= 0 && gx < this.gridCols) {
+                            this.grid[gy][gx].type = 'empty';
+                            this.grid[gy][gx].isDiggable = false;
+                            this.grid[gy][gx].digged = true;
+                        }
+                    }
+                }
+                
                 // 设置目标
                 this.target = {
                     x: level.target.x,
@@ -688,6 +703,22 @@
                     filled: 0,
                     targetFill: 100
                 };
+                
+                // 为目标区域创建可通过的区域
+                const targetStartX = Math.floor(level.target.x / this.gridSize);
+                const targetStartY = Math.floor(level.target.y / this.gridSize);
+                const targetEndX = Math.min(Math.floor((level.target.x + level.target.width) / this.gridSize), this.gridCols);
+                const targetEndY = Math.min(Math.floor((level.target.y + level.target.height) / this.gridSize), this.gridRows);
+                
+                for (let y = targetStartY; y < targetEndY; y++) {
+                    for (let x = targetStartX; x < targetEndX; x++) {
+                        if (y >= 0 && y < this.gridRows && x >= 0 && x < this.gridCols) {
+                            this.grid[y][x].type = 'empty';
+                            this.grid[y][x].isDiggable = false;
+                            this.grid[y][x].digged = true;
+                        }
+                    }
+                }
                 
                 // 设置小黄鸭
                 this.ducks = (level.ducks || []).map(duck => ({
@@ -926,116 +957,113 @@
             }
             
             updateParticles() {
-                const gravity = 0.35;
-                const friction = 0.98;
-                const maxSpeed = 6;
-                const pressureStrength = 0.15;
-                
-                // 计算压力场
-                this.calculatePressure();
+                const gravity = 0.4;
+                const maxSpeed = 5;
+                const horizontalSpeed = 1.5;
                 
                 for (let i = this.particles.length - 1; i >= 0; i--) {
                     const p = this.particles[i];
+                    
+                    // 应用重力
+                    p.vy += gravity;
+                    
+                    // 限制速度
+                    if (p.vy > maxSpeed) p.vy = maxSpeed;
+                    if (Math.abs(p.vx) > maxSpeed) p.vx = maxSpeed * Math.sign(p.vx);
                     
                     // 获取当前网格位置
                     const gridX = Math.floor(p.x / this.gridSize);
                     const gridY = Math.floor(p.y / this.gridSize);
                     
-                    // 应用压力梯度
-                    const gradient = this.getPressureGradient(gridX, gridY);
-                    p.vx += gradient.dx * pressureStrength;
-                    p.vy += gradient.dy * pressureStrength;
+                    // 检查下方是否被阻挡
+                    const belowBlocked = this.isCellBlocked(gridX, gridY + 1) || 
+                                        this.isCellBlocked(Math.floor((p.x - p.radius) / this.gridSize), gridY + 1) ||
+                                        this.isCellBlocked(Math.floor((p.x + p.radius) / this.gridSize), gridY + 1);
                     
-                    // 应用重力
-                    p.vy += gravity;
-                    
-                    // 应用摩擦力
-                    p.vx *= friction;
-                    p.vy *= friction;
-                    
-                    // 限制最大速度
-                    const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-                    if (speed > maxSpeed) {
-                        p.vx = (p.vx / speed) * maxSpeed;
-                        p.vy = (p.vy / speed) * maxSpeed;
+                    // 如果下方被阻挡，尝试向左右移动
+                    if (belowBlocked && p.vy > 0) {
+                        p.vy = 0;
+                        
+                        // 检查左右是否可通过
+                        const leftBlocked = this.isCellBlocked(gridX - 1, gridY);
+                        const rightBlocked = this.isCellBlocked(gridX + 1, gridY);
+                        
+                        if (!leftBlocked && !rightBlocked) {
+                            // 两边都可以走，随机选择
+                            p.vx += (Math.random() - 0.5) * horizontalSpeed * 2;
+                        } else if (!leftBlocked) {
+                            // 只能向左
+                            p.vx = -horizontalSpeed;
+                        } else if (!rightBlocked) {
+                            // 只能向右
+                            p.vx = horizontalSpeed;
+                        } else {
+                            // 两边都被阻挡，停止
+                            p.vx = 0;
+                        }
+                    } else {
+                        // 下方没有阻挡，减少水平速度
+                        p.vx *= 0.95;
                     }
                     
-                    // 保存旧位置
-                    const oldX = p.x;
-                    const oldY = p.y;
-                    
-                    // 尝试更新位置
-                    let newX = p.x + p.vx;
+                    // 尝试向下移动
                     let newY = p.y + p.vy;
+                    let newX = p.x + p.vx;
                     
-                    // 分步碰撞检测
-                    const steps = Math.ceil(Math.max(Math.abs(p.vx), Math.abs(p.vy)) / 2);
-                    let collided = false;
+                    // 检查新位置是否被阻挡
+                    const newGridX = Math.floor(newX / this.gridSize);
+                    const newGridY = Math.floor(newY / this.gridSize);
                     
-                    for (let step = 1; step <= steps; step++) {
-                        const t = step / steps;
-                        const testX = oldX + p.vx * t;
-                        const testY = oldY + p.vy * t;
+                    // 检查多个点
+                    const checkPoints = [
+                        { x: newX, y: newY },
+                        { x: newX - p.radius, y: newY },
+                        { x: newX + p.radius, y: newY },
+                        { x: newX, y: newY - p.radius },
+                        { x: newX, y: newY + p.radius }
+                    ];
+                    
+                    let blocked = false;
+                    for (const point of checkPoints) {
+                        const gx = Math.floor(point.x / this.gridSize);
+                        const gy = Math.floor(point.y / this.gridSize);
+                        if (this.isCellBlocked(gx, gy)) {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                    
+                    if (blocked) {
+                        // 尝试只水平移动
+                        const testX = p.x + p.vx;
+                        const testY = p.y;
                         
-                        // 检查粒子的多个点
-                        const checkPoints = [
+                        const testCheckPoints = [
                             { x: testX, y: testY },
                             { x: testX - p.radius, y: testY },
-                            { x: testX + p.radius, y: testY },
-                            { x: testX, y: testY - p.radius },
-                            { x: testX, y: testY + p.radius }
+                            { x: testX + p.radius, y: testY }
                         ];
                         
-                        let isBlocked = false;
-                        for (const point of checkPoints) {
+                        let horizontalBlocked = false;
+                        for (const point of testCheckPoints) {
                             const gx = Math.floor(point.x / this.gridSize);
                             const gy = Math.floor(point.y / this.gridSize);
                             if (this.isCellBlocked(gx, gy)) {
-                                isBlocked = true;
+                                horizontalBlocked = true;
                                 break;
                             }
                         }
                         
-                        if (isBlocked) {
-                            collided = true;
-                            const prevT = (step - 1) / steps;
-                            const prevX = oldX + p.vx * prevT;
-                            const prevY = oldY + p.vy * prevT;
-                            
-                            // 检查具体是哪个方向被阻挡
-                            const gxPrev = Math.floor(prevX / this.gridSize);
-                            const gyPrev = Math.floor(prevY / this.gridSize);
-                            
-                            // 尝试水平移动（不垂直移动）
-                            const testHorizontalX = prevX + p.vx;
-                            const gxHorizontal = Math.floor(testHorizontalX / this.gridSize);
-                            
-                            if (!this.isCellBlocked(gxHorizontal, gyPrev)) {
-                                // 可以水平移动
-                                newX = testHorizontalX;
-                                newY = prevY;
-                                p.vy *= 0.3;
-                            } else {
-                                // 水平也被阻挡，尝试垂直移动
-                                const testVerticalY = prevY + p.vy;
-                                const gyVertical = Math.floor(testVerticalY / this.gridSize);
-                                
-                                if (!this.isCellBlocked(gxPrev, gyVertical)) {
-                                    newX = prevX;
-                                    newY = testVerticalY;
-                                    p.vx *= -0.5;
-                                } else {
-                                    // 完全被阻挡
-                                    newX = prevX;
-                                    newY = prevY;
-                                    p.vx *= -0.3;
-                                    p.vy *= -0.2;
-                                }
-                            }
-                            break;
-                        } else {
+                        if (!horizontalBlocked) {
                             newX = testX;
                             newY = testY;
+                            p.vy = 0;
+                        } else {
+                            // 都被阻挡，停止
+                            newX = p.x;
+                            newY = p.y;
+                            p.vx = 0;
+                            p.vy = 0;
                         }
                     }
                     
@@ -1046,17 +1074,17 @@
                     // 边界检测
                     if (p.x < p.radius) {
                         p.x = p.radius;
-                        p.vx *= -0.5;
+                        p.vx = Math.abs(p.vx) * 0.5;
                     }
                     if (p.x > this.width - p.radius) {
                         p.x = this.width - p.radius;
-                        p.vx *= -0.5;
+                        p.vx = -Math.abs(p.vx) * 0.5;
                     }
                     if (p.y < p.radius) {
                         p.y = p.radius;
-                        p.vy *= -0.5;
+                        p.vy = 0;
                     }
-                    if (p.y > this.height + 50) {
+                    if (p.y > this.height + 100) {
                         this.particles.splice(i, 1);
                         continue;
                     }
