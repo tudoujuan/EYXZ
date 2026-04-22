@@ -982,6 +982,9 @@
                 this.ctx.fillStyle = '#87CEEB';
                 this.ctx.fillRect(0, 0, this.width, this.height);
                 
+                // 只有在游戏状态为playing时才绘制游戏元素
+                if (this.gameState !== 'playing') return;
+                
                 // 绘制泥土区域
                 this.drawDirt();
                 
@@ -1008,8 +1011,12 @@
             }
             
             drawDirt() {
+                if (!this.grid || this.grid.length === 0) return;
+                
                 for (let y = 0; y < this.gridRows; y++) {
+                    if (!this.grid[y]) continue;
                     for (let x = 0; x < this.gridCols; x++) {
+                        if (this.grid[y][x] === undefined) continue;
                         const cell = this.grid[y][x];
                         
                         if (cell.type === 'dirt' && !cell.digged) {
