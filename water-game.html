@@ -838,9 +838,21 @@
                 }
             }
             
+            isCellBlocked(gridX, gridY) {
+                if (gridX < 0 || gridX >= this.gridCols || gridY < 0 || gridY >= this.gridRows) {
+                    return true;
+                }
+                const cell = this.grid[gridY][gridX];
+                return cell.type === 'obstacle' || (cell.type === 'dirt' && !cell.digged);
+            }
+            
             updateParticles() {
-                const gravity = 0.3;
-                const friction = 0.98;
+                const gravity = 0.4;
+                const friction = 0.95;
+                const maxSpeed = 8;
+                
+                // 粒子间相互作用
+                this.interactParticles();
                 
                 for (let i = this.particles.length - 1; i >= 0; i--) {
                     const p = this.particles[i];
@@ -848,28 +860,93 @@
                     // 应用重力
                     p.vy += gravity;
                     
-                    // 应用摩擦力
-                    p.vx *= friction;
+                    // 限制最大速度
+                    const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+                    if (speed > maxSpeed) {
+                        p.vx = (p.vx / speed) * maxSpeed;
+                        p.vy = (p.vy / speed) * maxSpeed;
+                    }
                     
-                    // 更新位置
-                    p.x += p.vx;
-                    p.y += p.vy;
+                    // 保存旧位置
+                    const oldX = p.x;
+                    const oldY = p.y;
                     
-                    // 网格碰撞检测
-                    const gridX = Math.floor(p.x / this.gridSize);
-                    const gridY = Math.floor(p.y / this.gridSize);
+                    // 尝试更新位置
+                    let newX = p.x + p.vx;
+                    let newY = p.y + p.vy;
                     
-                    // 检查与障碍物的碰撞
-                    if (gridY >= 0 && gridY < this.gridRows && gridX >= 0 && gridX < this.gridCols) {
-                        const cell = this.grid[gridY][gridX];
+                    // 分步碰撞检测，防止穿墙
+                    const steps = Math.ceil(Math.max(Math.abs(p.vx), Math.abs(p.vy)) / (this.gridSize / 2));
+                    for (let step = 1; step <= steps; step++) {
+                        const t = step / steps;
+                        const testX = oldX + p.vx * t;
+                        const testY = oldY + p.vy * t;
                         
-                        if (cell.type === 'obstacle' || (cell.type === 'dirt' && !cell.digged)) {
-                            // 简单的碰撞响应
-                            p.vy *= -0.3;
-                            p.vx *= 0.8;
-                            p.y = gridY * this.gridSize - p.radius;
+                        const gridX = Math.floor(testX / this.gridSize);
+                        const gridY = Math.floor(testY / this.gridSize);
+                        
+                        // 检查多个点，更精确的碰撞
+                        const checkPoints = [
+                            { x: testX, y: testY },
+                            { x: testX - p.radius, y: testY },
+                            { x: testX + p.radius, y: testY },
+                            { x: testX, y: testY - p.radius },
+                            { x: testX, y: testY + p.radius }
+                        ];
+                        
+                        let blocked = false;
+                        for (const point of checkPoints) {
+                            const gx = Math.floor(point.x / this.gridSize);
+                            const gy = Math.floor(point.y / this.gridSize);
+                            if (this.isCellBlocked(gx, gy)) {
+                                blocked = true;
+                                break;
+                            }
+                        }
+                        
+                        if (blocked) {
+                            // 检查是水平还是垂直碰撞
+                            const prevT = (step - 1) / steps;
+                            const prevX = oldX + p.vx * prevT;
+                            const prevY = oldY + p.vy * prevT;
+                            
+                            // 分别尝试水平和垂直移动
+                            const testOnlyX = oldX + p.vx * t;
+                            const testOnlyY = oldY + p.vy * t;
+                            
+                            const gxOnlyX = Math.floor(testOnlyX / this.gridSize);
+                            const gyOnlyX = Math.floor(prevY / this.gridSize);
+                            
+                            const gxOnlyY = Math.floor(prevX / this.gridSize);
+                            const gyOnlyY = Math.floor(testOnlyY / this.gridSize);
+                            
+                            // 水平方向被阻挡
+                            if (this.isCellBlocked(gxOnlyX, gyOnlyX)) {
+                                p.vx *= -0.3;
+                                newX = prevX;
+                            }
+                            
+                            // 垂直方向被阻挡
+                            if (this.isCellBlocked(gxOnlyY, gyOnlyY)) {
+                                p.vy *= -0.2;
+                                p.vx *= 0.9;
+                                newY = prevY;
+                                
+                                // 如果在底部，增加摩擦力
+                                if (p.vy > 0) {
+                                    p.vx *= friction;
+                                }
+                            }
+                            break;
+                        } else {
+                            newX = testX;
+                            newY = testY;
                         }
                     }
+                    
+                    // 更新位置
+                    p.x = newX;
+                    p.y = newY;
                     
                     // 边界检测
                     if (p.x < p.radius) {
@@ -879,6 +956,10 @@
                     if (p.x > this.width - p.radius) {
                         p.x = this.width - p.radius;
                         p.vx *= -0.5;
+                    }
+                    if (p.y < p.radius) {
+                        p.y = p.radius;
+                        p.vy *= -0.5;
                     }
                     if (p.y > this.height) {
                         this.particles.splice(i, 1);
@@ -908,6 +989,46 @@
                             p.y <= this.target.y + this.target.height) {
                             this.target.filled += 0.5;
                             this.particles.splice(i, 1);
+                        }
+                    }
+                }
+            }
+            
+            interactParticles() {
+                const interactionRadius = 15;
+                const repulsionStrength = 0.05;
+                const cohesionStrength = 0.02;
+                
+                for (let i = 0; i < this.particles.length; i++) {
+                    const p1 = this.particles[i];
+                    
+                    for (let j = i + 1; j < this.particles.length; j++) {
+                        const p2 = this.particles[j];
+                        
+                        const dx = p2.x - p1.x;
+                        const dy = p2.y - p1.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        
+                        if (dist < interactionRadius && dist > 0) {
+                            const nx = dx / dist;
+                            const ny = dy / dist;
+                            
+                            // 斥力
+                            const overlap = interactionRadius - dist;
+                            const repulsion = overlap * repulsionStrength;
+                            
+                            p1.vx -= nx * repulsion;
+                            p1.vy -= ny * repulsion;
+                            p2.vx += nx * repulsion;
+                            p2.vy += ny * repulsion;
+                            
+                            // 凝聚力（让水流更有整体性）
+                            if (dist > interactionRadius * 0.5) {
+                                p1.vx += nx * cohesionStrength;
+                                p1.vy += ny * cohesionStrength;
+                                p2.vx -= nx * cohesionStrength;
+                                p2.vy -= ny * cohesionStrength;
+                            }
                         }
                     }
                 }
