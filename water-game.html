@@ -1,0 +1,1557 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>水流引导解谜游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .game-container {
+            position: relative;
+            background: #fff;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        #gameCanvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        .ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            pointer-events: none;
+        }
+
+        .level-info {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: bold;
+        }
+
+        .score-info {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .duck-icon {
+            width: 24px;
+            height: 24px;
+            background: #FFD700;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+        }
+
+        .water-meter {
+            position: absolute;
+            top: 60px;
+            left: 15px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 14px;
+        }
+
+        .water-bar {
+            width: 150px;
+            height: 10px;
+            background: #333;
+            border-radius: 5px;
+            margin-top: 5px;
+            overflow: hidden;
+        }
+
+        .water-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #4FC3F7, #29B6F6);
+            transition: width 0.3s ease;
+        }
+
+        .controls {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            pointer-events: auto;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 25px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn-secondary {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        }
+
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        .modal.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            max-width: 400px;
+            transform: scale(0.8);
+            transition: transform 0.3s ease;
+        }
+
+        .modal.active .modal-content {
+            transform: scale(1);
+        }
+
+        .modal h2 {
+            font-size: 32px;
+            margin-bottom: 20px;
+            color: #333;
+        }
+
+        .modal p {
+            font-size: 18px;
+            color: #666;
+            margin-bottom: 30px;
+        }
+
+        .stars {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .star {
+            font-size: 40px;
+            color: #ddd;
+            transition: all 0.3s ease;
+        }
+
+        .star.active {
+            color: #FFD700;
+            animation: starPop 0.5s ease;
+        }
+
+        @keyframes starPop {
+            0% { transform: scale(0); }
+            50% { transform: scale(1.3); }
+            100% { transform: scale(1); }
+        }
+
+        .level-select {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        .level-btn {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            border: 3px solid #667eea;
+            background: white;
+            color: #667eea;
+            font-size: 20px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .level-btn:hover:not(:disabled) {
+            background: #667eea;
+            color: white;
+            transform: scale(1.1);
+        }
+
+        .level-btn:disabled {
+            border-color: #ccc;
+            color: #ccc;
+            cursor: not-allowed;
+        }
+
+        .level-btn.completed {
+            background: #4CAF50;
+            border-color: #4CAF50;
+            color: white;
+        }
+
+        .instructions {
+            position: absolute;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 14px;
+            text-align: center;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        
+        <div class="ui-overlay">
+            <div class="level-info">
+                <span>关卡: <span id="levelNum">1</span></span>
+            </div>
+            
+            <div class="score-info">
+                <div class="duck-icon">🦆</div>
+                <span><span id="ducksCollected">0</span>/<span id="totalDucks">3</span></span>
+            </div>
+            
+            <div class="water-meter">
+                <span>水量: <span id="waterAmount">100</span>%</span>
+                <div class="water-bar">
+                    <div class="water-fill" id="waterFill" style="width: 100%"></div>
+                </div>
+            </div>
+            
+            <div class="instructions" id="instructions">
+                点击并拖动鼠标来挖掘通道，引导水流到浴缸！
+            </div>
+            
+            <div class="controls">
+                <button class="btn" id="startBtn">开始</button>
+                <button class="btn btn-secondary" id="resetBtn">重置</button>
+                <button class="btn" id="levelSelectBtn">选关</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 开始界面 -->
+    <div class="modal active" id="startModal">
+        <div class="modal-content">
+            <h2>🦆 水流引导游戏</h2>
+            <p>挖掘通道，引导水流绕过障碍，收集小黄鸭，让水流入浴缸！</p>
+            <div class="level-select" id="startLevelSelect">
+            </div>
+            <button class="btn" style="margin-top: 20px;" id="playBtn">开始游戏</button>
+        </div>
+    </div>
+
+    <!-- 胜利界面 -->
+    <div class="modal" id="winModal">
+        <div class="modal-content">
+            <h2>🎉 关卡完成！</h2>
+            <div class="stars" id="stars">
+                <span class="star">⭐</span>
+                <span class="star">⭐</span>
+                <span class="star">⭐</span>
+            </div>
+            <p>收集小黄鸭: <span id="finalDucks">0</span>/<span id="finalTotalDucks">3</span></p>
+            <p>剩余水量: <span id="finalWater">0</span>%</p>
+            <div style="display: flex; gap: 10px; justify-content: center;">
+                <button class="btn" id="nextLevelBtn">下一关</button>
+                <button class="btn btn-secondary" id="retryBtn">再玩一次</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 失败界面 -->
+    <div class="modal" id="loseModal">
+        <div class="modal-content">
+            <h2>😢 挑战失败</h2>
+            <p>水不够了，或者没能流到浴缸！</p>
+            <div style="display: flex; gap: 10px; justify-content: center;">
+                <button class="btn" id="retryLoseBtn">再试一次</button>
+                <button class="btn btn-secondary" id="levelSelectLoseBtn">选关</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 游戏主类
+        class WaterGame {
+            constructor() {
+                this.canvas = document.getElementById('gameCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.width = this.canvas.width;
+                this.height = this.canvas.height;
+                
+                // 游戏状态
+                this.gameState = 'menu'; // menu, playing, paused, win, lose
+                this.currentLevel = 1;
+                this.maxLevels = 5;
+                this.completedLevels = JSON.parse(localStorage.getItem('completedLevels') || '[]');
+                
+                // 物理参数
+                this.gridSize = 10;
+                this.gridCols = Math.floor(this.width / this.gridSize);
+                this.gridRows = Math.floor(this.height / this.gridSize);
+                
+                // 粒子系统
+                this.particles = [];
+                this.maxParticles = 500;
+                
+                // 游戏元素
+                this.grid = [];
+                this.ducks = [];
+                this.obstacles = [];
+                this.pipes = [];
+                this.valves = [];
+                this.target = null;
+                this.waterSource = null;
+                
+                // 游戏数据
+                this.ducksCollected = 0;
+                this.totalDucks = 0;
+                this.waterAmount = 100;
+                this.waterReleased = false;
+                
+                // 鼠标状态
+                this.isMouseDown = false;
+                this.lastMouseX = 0;
+                this.lastMouseY = 0;
+                
+                // 关卡数据
+                this.levels = this.createLevels();
+                
+                this.init();
+            }
+            
+            createLevels() {
+                return [
+                    // 关卡1: 简单入门
+                    {
+                        name: "初次尝试",
+                        waterSource: { x: 100, y: 80 },
+                        target: { x: 600, y: 500, width: 100, height: 60 },
+                        obstacles: [
+                            { x: 200, y: 200, width: 100, height: 300, type: 'rock' }
+                        ],
+                        ducks: [
+                            { x: 350, y: 300 },
+                            { x: 500, y: 250 },
+                            { x: 450, y: 450 }
+                        ],
+                        diggableAreas: [
+                            { x: 0, y: 100, width: 800, height: 400 }
+                        ],
+                        waterAmount: 100
+                    },
+                    // 关卡2: 双重障碍
+                    {
+                        name: "双重障碍",
+                        waterSource: { x: 80, y: 60 },
+                        target: { x: 650, y: 500, width: 100, height: 60 },
+                        obstacles: [
+                            { x: 200, y: 100, width: 80, height: 350, type: 'rock' },
+                            { x: 450, y: 150, width: 80, height: 350, type: 'rock' }
+                        ],
+                        ducks: [
+                            { x: 300, y: 200 },
+                            { x: 350, y: 400 },
+                            { x: 580, y: 300 }
+                        ],
+                        diggableAreas: [
+                            { x: 0, y: 80, width: 800, height: 420 }
+                        ],
+                        waterAmount: 90
+                    },
+                    // 关卡3: 迷宫挑战
+                    {
+                        name: "迷宫挑战",
+                        waterSource: { x: 60, y: 50 },
+                        target: { x: 680, y: 520, width: 100, height: 60 },
+                        obstacles: [
+                            { x: 100, y: 100, width: 200, height: 30, type: 'rock' },
+                            { x: 100, y: 100, width: 30, height: 200, type: 'rock' },
+                            { x: 300, y: 50, width: 30, height: 250, type: 'rock' },
+                            { x: 300, y: 270, width: 200, height: 30, type: 'rock' },
+                            { x: 470, y: 100, width: 30, height: 200, type: 'rock' },
+                            { x: 550, y: 200, width: 30, height: 300, type: 'rock' },
+                            { x: 200, y: 400, width: 300, height: 30, type: 'rock' }
+                        ],
+                        ducks: [
+                            { x: 200, y: 200 },
+                            { x: 400, y: 180 },
+                            { x: 620, y: 350 }
+                        ],
+                        diggableAreas: [
+                            { x: 0, y: 40, width: 800, height: 460 }
+                        ],
+                        waterAmount: 85
+                    },
+                    // 关卡4: 管道系统
+                    {
+                        name: "管道系统",
+                        waterSource: { x: 100, y: 60 },
+                        target: { x: 650, y: 500, width: 100, height: 60 },
+                        obstacles: [
+                            { x: 0, y: 300, width: 800, height: 30, type: 'rock' }
+                        ],
+                        pipes: [
+                            { x: 300, y: 200, width: 60, height: 130, type: 'vertical' },
+                            { x: 500, y: 300, width: 60, height: 150, type: 'vertical' }
+                        ],
+                        ducks: [
+                            { x: 200, y: 180 },
+                            { x: 420, y: 250 },
+                            { x: 600, y: 450 }
+                        ],
+                        diggableAreas: [
+                            { x: 0, y: 50, width: 800, height: 250 },
+                            { x: 0, y: 330, width: 800, height: 220 }
+                        ],
+                        waterAmount: 80
+                    },
+                    // 关卡5: 终极挑战
+                    {
+                        name: "终极挑战",
+                        waterSource: { x: 80, y: 50 },
+                        target: { x: 680, y: 520, width: 100, height: 60 },
+                        obstacles: [
+                            { x: 150, y: 80, width: 30, height: 200, type: 'rock' },
+                            { x: 300, y: 150, width: 30, height: 250, type: 'rock' },
+                            { x: 150, y: 350, width: 250, height: 30, type: 'rock' },
+                            { x: 450, y: 100, width: 30, height: 200, type: 'rock' },
+                            { x: 550, y: 250, width: 30, height: 250, type: 'rock' },
+                            { x: 400, y: 450, width: 200, height: 30, type: 'rock' }
+                        ],
+                        valves: [
+                            { x: 250, y: 250, open: false }
+                        ],
+                        ducks: [
+                            { x: 220, y: 180 },
+                            { x: 380, y: 300 },
+                            { x: 500, y: 380 }
+                        ],
+                        diggableAreas: [
+                            { x: 0, y: 40, width: 800, height: 480 }
+                        ],
+                        waterAmount: 75
+                    }
+                ];
+            }
+            
+            init() {
+                this.setupEventListeners();
+                this.updateLevelSelectButtons();
+                this.gameLoop();
+            }
+            
+            setupEventListeners() {
+                // 鼠标事件
+                this.canvas.addEventListener('mousedown', (e) => this.handleMouseDown(e));
+                this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e));
+                this.canvas.addEventListener('mouseup', (e) => this.handleMouseUp(e));
+                this.canvas.addEventListener('mouseleave', (e) => this.handleMouseUp(e));
+                
+                // 触摸事件
+                this.canvas.addEventListener('touchstart', (e) => {
+                    e.preventDefault();
+                    const touch = e.touches[0];
+                    this.handleMouseDown({ clientX: touch.clientX, clientY: touch.clientY });
+                });
+                this.canvas.addEventListener('touchmove', (e) => {
+                    e.preventDefault();
+                    const touch = e.touches[0];
+                    this.handleMouseMove({ clientX: touch.clientX, clientY: touch.clientY });
+                });
+                this.canvas.addEventListener('touchend', (e) => {
+                    this.handleMouseUp(e);
+                });
+                
+                // UI按钮
+                document.getElementById('playBtn').addEventListener('click', () => {
+                    this.startLevel(this.currentLevel);
+                });
+                
+                document.getElementById('startBtn').addEventListener('click', () => {
+                    this.releaseWater();
+                });
+                
+                document.getElementById('resetBtn').addEventListener('click', () => {
+                    this.resetLevel();
+                });
+                
+                document.getElementById('levelSelectBtn').addEventListener('click', () => {
+                    this.showLevelSelect();
+                });
+                
+                document.getElementById('nextLevelBtn').addEventListener('click', () => {
+                    this.nextLevel();
+                });
+                
+                document.getElementById('retryBtn').addEventListener('click', () => {
+                    this.resetLevel();
+                });
+                
+                document.getElementById('retryLoseBtn').addEventListener('click', () => {
+                    this.resetLevel();
+                });
+                
+                document.getElementById('levelSelectLoseBtn').addEventListener('click', () => {
+                    this.showLevelSelect();
+                });
+            }
+            
+            updateLevelSelectButtons() {
+                const container = document.getElementById('startLevelSelect');
+                container.innerHTML = '';
+                
+                for (let i = 1; i <= this.maxLevels; i++) {
+                    const btn = document.createElement('button');
+                    btn.className = 'level-btn';
+                    if (this.completedLevels.includes(i)) {
+                        btn.classList.add('completed');
+                    }
+                    btn.textContent = i;
+                    btn.disabled = i > 1 && !this.completedLevels.includes(i - 1) && !this.completedLevels.includes(i);
+                    
+                    btn.addEventListener('click', () => {
+                        this.currentLevel = i;
+                        this.startLevel(i);
+                    });
+                    
+                    container.appendChild(btn);
+                }
+            }
+            
+            loadLevel(levelNum) {
+                const level = this.levels[levelNum - 1];
+                if (!level) return;
+                
+                // 初始化网格 - 所有区域默认为障碍物
+                this.grid = [];
+                for (let y = 0; y < this.gridRows; y++) {
+                    this.grid[y] = [];
+                    for (let x = 0; x < this.gridCols; x++) {
+                        this.grid[y][x] = {
+                            type: 'obstacle',
+                            digged: false,
+                            isDiggable: false
+                        };
+                    }
+                }
+                
+                // 设置可挖掘区域
+                if (level.diggableAreas) {
+                    level.diggableAreas.forEach(area => {
+                        const startX = Math.floor(area.x / this.gridSize);
+                        const startY = Math.floor(area.y / this.gridSize);
+                        const endX = Math.min(Math.floor((area.x + area.width) / this.gridSize), this.gridCols);
+                        const endY = Math.min(Math.floor((area.y + area.height) / this.gridSize), this.gridRows);
+                        
+                        for (let y = startY; y < endY; y++) {
+                            for (let x = startX; x < endX; x++) {
+                                if (y >= 0 && y < this.gridRows && x >= 0 && x < this.gridCols) {
+                                    this.grid[y][x].isDiggable = true;
+                                    this.grid[y][x].type = 'dirt';
+                                }
+                            }
+                        }
+                    });
+                }
+                
+                // 设置障碍物
+                this.obstacles = level.obstacles || [];
+                this.obstacles.forEach(obs => {
+                    const startX = Math.floor(obs.x / this.gridSize);
+                    const startY = Math.floor(obs.y / this.gridSize);
+                    const endX = Math.min(Math.floor((obs.x + obs.width) / this.gridSize), this.gridCols);
+                    const endY = Math.min(Math.floor((obs.y + obs.height) / this.gridSize), this.gridRows);
+                    
+                    for (let y = startY; y < endY; y++) {
+                        for (let x = startX; x < endX; x++) {
+                            if (y >= 0 && y < this.gridRows && x >= 0 && x < this.gridCols) {
+                                this.grid[y][x].type = 'obstacle';
+                                this.grid[y][x].isDiggable = false;
+                            }
+                        }
+                    }
+                });
+                
+                // 设置管道
+                this.pipes = level.pipes || [];
+                this.pipes.forEach(pipe => {
+                    const startX = Math.floor(pipe.x / this.gridSize);
+                    const startY = Math.floor(pipe.y / this.gridSize);
+                    const endX = Math.min(Math.floor((pipe.x + pipe.width) / this.gridSize), this.gridCols);
+                    const endY = Math.min(Math.floor((pipe.y + pipe.height) / this.gridSize), this.gridRows);
+                    
+                    for (let y = startY; y < endY; y++) {
+                        for (let x = startX; x < endX; x++) {
+                            if (y >= 0 && y < this.gridRows && x >= 0 && x < this.gridCols) {
+                                this.grid[y][x].type = 'pipe';
+                                this.grid[y][x].isDiggable = false;
+                            }
+                        }
+                    }
+                });
+                
+                // 设置阀门
+                this.valves = (level.valves || []).map(v => ({
+                    ...v,
+                    open: false
+                }));
+                
+                // 设置水源
+                this.waterSource = {
+                    x: level.waterSource.x,
+                    y: level.waterSource.y,
+                    radius: 25,
+                    active: false
+                };
+                
+                // 为水源下方创建可通过的区域，确保水能流下来
+                const sourceGridX = Math.floor(level.waterSource.x / this.gridSize);
+                const sourceGridY = Math.floor(level.waterSource.y / this.gridSize);
+                for (let dy = 0; dy < 5; dy++) {
+                    for (let dx = -2; dx <= 2; dx++) {
+                        const gx = sourceGridX + dx;
+                        const gy = sourceGridY + dy;
+                        if (gy >= 0 && gy < this.gridRows && gx >= 0 && gx < this.gridCols) {
+                            this.grid[gy][gx].type = 'empty';
+                            this.grid[gy][gx].isDiggable = false;
+                            this.grid[gy][gx].digged = true;
+                        }
+                    }
+                }
+                
+                // 设置目标
+                this.target = {
+                    x: level.target.x,
+                    y: level.target.y,
+                    width: level.target.width,
+                    height: level.target.height,
+                    filled: 0,
+                    targetFill: 100
+                };
+                
+                // 为目标区域创建可通过的区域
+                const targetStartX = Math.floor(level.target.x / this.gridSize);
+                const targetStartY = Math.floor(level.target.y / this.gridSize);
+                const targetEndX = Math.min(Math.floor((level.target.x + level.target.width) / this.gridSize), this.gridCols);
+                const targetEndY = Math.min(Math.floor((level.target.y + level.target.height) / this.gridSize), this.gridRows);
+                
+                for (let y = targetStartY; y < targetEndY; y++) {
+                    for (let x = targetStartX; x < targetEndX; x++) {
+                        if (y >= 0 && y < this.gridRows && x >= 0 && x < this.gridCols) {
+                            this.grid[y][x].type = 'empty';
+                            this.grid[y][x].isDiggable = false;
+                            this.grid[y][x].digged = true;
+                        }
+                    }
+                }
+                
+                // 设置小黄鸭
+                this.ducks = (level.ducks || []).map(duck => ({
+                    x: duck.x,
+                    y: duck.y,
+                    radius: 15,
+                    collected: false,
+                    floatOffset: Math.random() * Math.PI * 2
+                }));
+                this.totalDucks = this.ducks.length;
+                this.ducksCollected = 0;
+                
+                // 设置水量
+                this.waterAmount = level.waterAmount;
+                this.waterReleased = false;
+                
+                // 清空粒子
+                this.particles = [];
+                
+                // 更新UI
+                this.updateUI();
+            }
+            
+            startLevel(levelNum) {
+                this.currentLevel = levelNum;
+                this.loadLevel(levelNum);
+                this.gameState = 'playing';
+                
+                document.getElementById('startModal').classList.remove('active');
+                document.getElementById('winModal').classList.remove('active');
+                document.getElementById('loseModal').classList.remove('active');
+                
+                document.getElementById('instructions').style.display = 'block';
+            }
+            
+            resetLevel() {
+                this.startLevel(this.currentLevel);
+            }
+            
+            nextLevel() {
+                if (this.currentLevel < this.maxLevels) {
+                    this.currentLevel++;
+                    this.startLevel(this.currentLevel);
+                } else {
+                    this.showLevelSelect();
+                }
+            }
+            
+            showLevelSelect() {
+                this.gameState = 'menu';
+                this.updateLevelSelectButtons();
+                document.getElementById('startModal').classList.add('active');
+                document.getElementById('winModal').classList.remove('active');
+                document.getElementById('loseModal').classList.remove('active');
+            }
+            
+            releaseWater() {
+                if (this.waterReleased || this.gameState !== 'playing') return;
+                
+                this.waterReleased = true;
+                this.waterSource.active = true;
+                document.getElementById('instructions').style.display = 'none';
+            }
+            
+            handleMouseDown(e) {
+                if (this.gameState !== 'playing') return;
+                
+                const rect = this.canvas.getBoundingClientRect();
+                this.isMouseDown = true;
+                this.lastMouseX = (e.clientX - rect.left) * (this.width / rect.width);
+                this.lastMouseY = (e.clientY - rect.top) * (this.height / rect.height);
+                
+                this.digAt(this.lastMouseX, this.lastMouseY);
+            }
+            
+            handleMouseMove(e) {
+                if (!this.isMouseDown || this.gameState !== 'playing') return;
+                
+                const rect = this.canvas.getBoundingClientRect();
+                const x = (e.clientX - rect.left) * (this.width / rect.width);
+                const y = (e.clientY - rect.top) * (this.height / rect.height);
+                
+                // 在起点和终点之间插值
+                const dx = x - this.lastMouseX;
+                const dy = y - this.lastMouseY;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const steps = Math.ceil(dist / 5);
+                
+                for (let i = 0; i <= steps; i++) {
+                    const t = i / steps;
+                    const px = this.lastMouseX + dx * t;
+                    const py = this.lastMouseY + dy * t;
+                    this.digAt(px, py);
+                }
+                
+                this.lastMouseX = x;
+                this.lastMouseY = y;
+            }
+            
+            handleMouseUp(e) {
+                this.isMouseDown = false;
+            }
+            
+            digAt(x, y) {
+                const gridX = Math.floor(x / this.gridSize);
+                const gridY = Math.floor(y / this.gridSize);
+                
+                // 挖掘半径
+                const radius = 2;
+                
+                for (let dy = -radius; dy <= radius; dy++) {
+                    for (let dx = -radius; dx <= radius; dx++) {
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist <= radius) {
+                            const gx = gridX + dx;
+                            const gy = gridY + dy;
+                            
+                            if (gy >= 0 && gy < this.gridRows && gx >= 0 && gx < this.gridCols) {
+                                const cell = this.grid[gy][gx];
+                                if (cell.isDiggable && cell.type === 'dirt' && !cell.digged) {
+                                    cell.digged = true;
+                                    cell.type = 'empty';
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            spawnWaterParticles() {
+                if (!this.waterSource.active || this.waterAmount <= 0) return;
+                
+                const spawnRate = 4;
+                for (let i = 0; i < spawnRate; i++) {
+                    if (this.particles.length < this.maxParticles && this.waterAmount > 0) {
+                        // 水从水源向下流出，带有轻微的水平随机性
+                        const horizontalSpread = (Math.random() - 0.5) * 2;
+                        this.particles.push({
+                            x: this.waterSource.x + (Math.random() - 0.5) * 15,
+                            y: this.waterSource.y + 20,
+                            vx: horizontalSpread,
+                            vy: 1 + Math.random() * 1.5,
+                            radius: 5,
+                            life: 1
+                        });
+                        this.waterAmount -= 0.1;
+                    }
+                }
+            }
+            
+            isCellBlocked(gridX, gridY) {
+                if (gridX < 0 || gridX >= this.gridCols || gridY < 0 || gridY >= this.gridRows) {
+                    return true;
+                }
+                const cell = this.grid[gridY][gridX];
+                return cell.type === 'obstacle' || (cell.type === 'dirt' && !cell.digged);
+            }
+            
+            isCellPassable(gridX, gridY) {
+                if (gridX < 0 || gridX >= this.gridCols || gridY < 0 || gridY >= this.gridRows) {
+                    return false;
+                }
+                const cell = this.grid[gridY][gridX];
+                return cell.type === 'empty' || cell.type === 'pipe' || (cell.type === 'dirt' && cell.digged);
+            }
+            
+            calculatePressure() {
+                // 初始化压力网格
+                this.pressureGrid = [];
+                for (let y = 0; y < this.gridRows; y++) {
+                    this.pressureGrid[y] = [];
+                    for (let x = 0; x < this.gridCols; x++) {
+                        this.pressureGrid[y][x] = 0;
+                    }
+                }
+                
+                // 计算每个网格单元的水粒子数量
+                for (const p of this.particles) {
+                    const gridX = Math.floor(p.x / this.gridSize);
+                    const gridY = Math.floor(p.y / this.gridSize);
+                    
+                    if (gridX >= 0 && gridX < this.gridCols && gridY >= 0 && gridY < this.gridRows) {
+                        this.pressureGrid[gridY][gridX] += 1;
+                    }
+                }
+                
+                // 应用静水压力（深度越深压力越大）
+                for (let y = 0; y < this.gridRows; y++) {
+                    for (let x = 0; x < this.gridCols; x++) {
+                        if (this.pressureGrid[y][x] > 0) {
+                            this.pressureGrid[y][x] += y * 0.5;
+                        }
+                    }
+                }
+            }
+            
+            getPressureGradient(gridX, gridY) {
+                if (!this.pressureGrid) return { dx: 0, dy: 0 };
+                
+                let dx = 0;
+                let dy = 0;
+                
+                // 检查周围8个方向的压力差
+                const directions = [
+                    { dx: -1, dy: 0, weight: 1 },
+                    { dx: 1, dy: 0, weight: 1 },
+                    { dx: 0, dy: -1, weight: 0.5 },
+                    { dx: 0, dy: 1, weight: 1.5 },
+                    { dx: -1, dy: -1, weight: 0.3 },
+                    { dx: 1, dy: -1, weight: 0.3 },
+                    { dx: -1, dy: 1, weight: 0.8 },
+                    { dx: 1, dy: 1, weight: 0.8 }
+                ];
+                
+                const currentPressure = (gridX >= 0 && gridX < this.gridCols && gridY >= 0 && gridY < this.gridRows) 
+                    ? this.pressureGrid[gridY][gridX] : 0;
+                
+                for (const dir of directions) {
+                    const nx = gridX + dir.dx;
+                    const ny = gridY + dir.dy;
+                    
+                    if (nx >= 0 && nx < this.gridCols && ny >= 0 && ny < this.gridRows) {
+                        if (this.isCellPassable(nx, ny)) {
+                            const neighborPressure = this.pressureGrid[ny][nx];
+                            const pressureDiff = currentPressure - neighborPressure;
+                            
+                            if (pressureDiff > 0) {
+                                dx += dir.dx * pressureDiff * dir.weight;
+                                dy += dir.dy * pressureDiff * dir.weight;
+                            }
+                        }
+                    }
+                }
+                
+                return { dx, dy };
+            }
+            
+            updateParticles() {
+                const gravity = 0.4;
+                const maxSpeed = 5;
+                const horizontalSpeed = 1.5;
+                
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const p = this.particles[i];
+                    
+                    // 应用重力
+                    p.vy += gravity;
+                    
+                    // 限制速度
+                    if (p.vy > maxSpeed) p.vy = maxSpeed;
+                    if (Math.abs(p.vx) > maxSpeed) p.vx = maxSpeed * Math.sign(p.vx);
+                    
+                    // 获取当前网格位置
+                    const gridX = Math.floor(p.x / this.gridSize);
+                    const gridY = Math.floor(p.y / this.gridSize);
+                    
+                    // 检查下方是否被阻挡
+                    const belowBlocked = this.isCellBlocked(gridX, gridY + 1) || 
+                                        this.isCellBlocked(Math.floor((p.x - p.radius) / this.gridSize), gridY + 1) ||
+                                        this.isCellBlocked(Math.floor((p.x + p.radius) / this.gridSize), gridY + 1);
+                    
+                    // 如果下方被阻挡，尝试向左右移动
+                    if (belowBlocked && p.vy > 0) {
+                        p.vy = 0;
+                        
+                        // 检查左右是否可通过
+                        const leftBlocked = this.isCellBlocked(gridX - 1, gridY);
+                        const rightBlocked = this.isCellBlocked(gridX + 1, gridY);
+                        
+                        if (!leftBlocked && !rightBlocked) {
+                            // 两边都可以走，随机选择
+                            p.vx += (Math.random() - 0.5) * horizontalSpeed * 2;
+                        } else if (!leftBlocked) {
+                            // 只能向左
+                            p.vx = -horizontalSpeed;
+                        } else if (!rightBlocked) {
+                            // 只能向右
+                            p.vx = horizontalSpeed;
+                        } else {
+                            // 两边都被阻挡，停止
+                            p.vx = 0;
+                        }
+                    } else {
+                        // 下方没有阻挡，减少水平速度
+                        p.vx *= 0.95;
+                    }
+                    
+                    // 尝试向下移动
+                    let newY = p.y + p.vy;
+                    let newX = p.x + p.vx;
+                    
+                    // 检查新位置是否被阻挡
+                    const newGridX = Math.floor(newX / this.gridSize);
+                    const newGridY = Math.floor(newY / this.gridSize);
+                    
+                    // 检查多个点
+                    const checkPoints = [
+                        { x: newX, y: newY },
+                        { x: newX - p.radius, y: newY },
+                        { x: newX + p.radius, y: newY },
+                        { x: newX, y: newY - p.radius },
+                        { x: newX, y: newY + p.radius }
+                    ];
+                    
+                    let blocked = false;
+                    for (const point of checkPoints) {
+                        const gx = Math.floor(point.x / this.gridSize);
+                        const gy = Math.floor(point.y / this.gridSize);
+                        if (this.isCellBlocked(gx, gy)) {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                    
+                    if (blocked) {
+                        // 尝试只水平移动
+                        const testX = p.x + p.vx;
+                        const testY = p.y;
+                        
+                        const testCheckPoints = [
+                            { x: testX, y: testY },
+                            { x: testX - p.radius, y: testY },
+                            { x: testX + p.radius, y: testY }
+                        ];
+                        
+                        let horizontalBlocked = false;
+                        for (const point of testCheckPoints) {
+                            const gx = Math.floor(point.x / this.gridSize);
+                            const gy = Math.floor(point.y / this.gridSize);
+                            if (this.isCellBlocked(gx, gy)) {
+                                horizontalBlocked = true;
+                                break;
+                            }
+                        }
+                        
+                        if (!horizontalBlocked) {
+                            newX = testX;
+                            newY = testY;
+                            p.vy = 0;
+                        } else {
+                            // 都被阻挡，停止
+                            newX = p.x;
+                            newY = p.y;
+                            p.vx = 0;
+                            p.vy = 0;
+                        }
+                    }
+                    
+                    // 更新位置
+                    p.x = newX;
+                    p.y = newY;
+                    
+                    // 边界检测
+                    if (p.x < p.radius) {
+                        p.x = p.radius;
+                        p.vx = Math.abs(p.vx) * 0.5;
+                    }
+                    if (p.x > this.width - p.radius) {
+                        p.x = this.width - p.radius;
+                        p.vx = -Math.abs(p.vx) * 0.5;
+                    }
+                    if (p.y < p.radius) {
+                        p.y = p.radius;
+                        p.vy = 0;
+                    }
+                    if (p.y > this.height + 100) {
+                        this.particles.splice(i, 1);
+                        continue;
+                    }
+                    
+                    // 检查小黄鸭收集
+                    this.ducks.forEach(duck => {
+                        if (!duck.collected) {
+                            const dx = p.x - duck.x;
+                            const dy = p.y - duck.y;
+                            const dist = Math.sqrt(dx * dx + dy * dy);
+                            
+                            if (dist < duck.radius + p.radius) {
+                                duck.collected = true;
+                                this.ducksCollected++;
+                                this.updateUI();
+                            }
+                        }
+                    });
+                    
+                    // 检查是否到达目标
+                    if (this.target) {
+                        if (p.x >= this.target.x && 
+                            p.x <= this.target.x + this.target.width &&
+                            p.y >= this.target.y &&
+                            p.y <= this.target.y + this.target.height) {
+                            this.target.filled += 0.5;
+                            this.particles.splice(i, 1);
+                        }
+                    }
+                }
+            }
+            
+            interactParticles() {
+                // 简化粒子交互，主要依赖压力系统
+                const repulsionRadius = 12;
+                const repulsionStrength = 0.1;
+                
+                for (let i = 0; i < this.particles.length; i++) {
+                    const p1 = this.particles[i];
+                    
+                    for (let j = i + 1; j < this.particles.length; j++) {
+                        const p2 = this.particles[j];
+                        
+                        const dx = p2.x - p1.x;
+                        const dy = p2.y - p1.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        
+                        if (dist < repulsionRadius && dist > 0) {
+                            const nx = dx / dist;
+                            const ny = dy / dist;
+                            
+                            // 斥力 - 防止粒子重叠
+                            const overlap = repulsionRadius - dist;
+                            const repulsion = overlap * repulsionStrength;
+                            
+                            p1.vx -= nx * repulsion;
+                            p1.vy -= ny * repulsion;
+                            p2.vx += nx * repulsion;
+                            p2.vy += ny * repulsion;
+                        }
+                    }
+                }
+            }
+            
+            checkWinLose() {
+                if (this.gameState !== 'playing') return;
+                
+                // 检查胜利条件
+                if (this.target && this.target.filled >= this.target.targetFill) {
+                    this.winGame();
+                    return;
+                }
+                
+                // 检查失败条件
+                if (this.waterReleased && this.waterAmount <= 0 && this.particles.length === 0) {
+                    // 给一点时间让最后一滴水到达目标
+                    setTimeout(() => {
+                        if (this.target.filled < this.target.targetFill && this.gameState === 'playing') {
+                            this.loseGame();
+                        }
+                    }, 1000);
+                }
+            }
+            
+            winGame() {
+                this.gameState = 'win';
+                
+                // 保存进度
+                if (!this.completedLevels.includes(this.currentLevel)) {
+                    this.completedLevels.push(this.currentLevel);
+                    localStorage.setItem('completedLevels', JSON.stringify(this.completedLevels));
+                }
+                
+                // 计算星星
+                let stars = 1;
+                if (this.ducksCollected >= this.totalDucks) stars++;
+                if (this.waterAmount >= 30) stars++;
+                
+                // 显示胜利界面
+                document.getElementById('finalDucks').textContent = this.ducksCollected;
+                document.getElementById('finalTotalDucks').textContent = this.totalDucks;
+                document.getElementById('finalWater').textContent = Math.round(this.waterAmount);
+                
+                // 设置星星
+                const starElements = document.querySelectorAll('#stars .star');
+                starElements.forEach((star, index) => {
+                    star.classList.remove('active');
+                    if (index < stars) {
+                        setTimeout(() => star.classList.add('active'), index * 200);
+                    }
+                });
+                
+                document.getElementById('winModal').classList.add('active');
+            }
+            
+            loseGame() {
+                this.gameState = 'lose';
+                document.getElementById('loseModal').classList.add('active');
+            }
+            
+            updateUI() {
+                document.getElementById('levelNum').textContent = this.currentLevel;
+                document.getElementById('ducksCollected').textContent = this.ducksCollected;
+                document.getElementById('totalDucks').textContent = this.totalDucks;
+                document.getElementById('waterAmount').textContent = Math.round(this.waterAmount);
+                document.getElementById('waterFill').style.width = this.waterAmount + '%';
+            }
+            
+            draw() {
+                // 清空画布
+                this.ctx.fillStyle = '#87CEEB';
+                this.ctx.fillRect(0, 0, this.width, this.height);
+                
+                // 只有在游戏状态为playing时才绘制游戏元素
+                if (this.gameState !== 'playing') return;
+                
+                // 绘制泥土区域
+                this.drawDirt();
+                
+                // 绘制障碍物
+                this.drawObstacles();
+                
+                // 绘制管道
+                this.drawPipes();
+                
+                // 绘制阀门
+                this.drawValves();
+                
+                // 绘制水源
+                this.drawWaterSource();
+                
+                // 绘制目标浴缸
+                this.drawTarget();
+                
+                // 绘制小黄鸭
+                this.drawDucks();
+                
+                // 绘制水粒子
+                this.drawParticles();
+            }
+            
+            drawDirt() {
+                if (!this.grid || this.grid.length === 0) return;
+                
+                for (let y = 0; y < this.gridRows; y++) {
+                    if (!this.grid[y]) continue;
+                    for (let x = 0; x < this.gridCols; x++) {
+                        if (this.grid[y][x] === undefined) continue;
+                        const cell = this.grid[y][x];
+                        
+                        if (cell.type === 'dirt' && !cell.digged) {
+                            const px = x * this.gridSize;
+                            const py = y * this.gridSize;
+                            
+                            // 泥土颜色
+                            this.ctx.fillStyle = '#8B4513';
+                            this.ctx.fillRect(px, py, this.gridSize, this.gridSize);
+                            
+                            // 添加纹理
+                            this.ctx.fillStyle = '#A0522D';
+                            if ((x + y) % 3 === 0) {
+                                this.ctx.fillRect(px + 2, py + 2, 2, 2);
+                            }
+                        }
+                    }
+                }
+            }
+            
+            drawObstacles() {
+                this.obstacles.forEach(obs => {
+                    // 主体
+                    const gradient = this.ctx.createLinearGradient(obs.x, obs.y, obs.x, obs.y + obs.height);
+                    gradient.addColorStop(0, '#696969');
+                    gradient.addColorStop(0.5, '#808080');
+                    gradient.addColorStop(1, '#555555');
+                    
+                    this.ctx.fillStyle = gradient;
+                    this.ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                    
+                    // 边框
+                    this.ctx.strokeStyle = '#444';
+                    this.ctx.lineWidth = 3;
+                    this.ctx.strokeRect(obs.x, obs.y, obs.width, obs.height);
+                    
+                    // 岩石纹理
+                    this.ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+                    for (let i = 0; i < 5; i++) {
+                        const rx = obs.x + Math.random() * (obs.width - 10);
+                        const ry = obs.y + Math.random() * (obs.height - 10);
+                        this.ctx.beginPath();
+                        this.ctx.arc(rx + 5, ry + 5, 3 + Math.random() * 3, 0, Math.PI * 2);
+                        this.ctx.fill();
+                    }
+                });
+            }
+            
+            drawPipes() {
+                this.pipes.forEach(pipe => {
+                    // 管道主体
+                    const gradient = this.ctx.createLinearGradient(pipe.x, pipe.y, pipe.x + pipe.width, pipe.y);
+                    gradient.addColorStop(0, '#4169E1');
+                    gradient.addColorStop(0.5, '#6495ED');
+                    gradient.addColorStop(1, '#4169E1');
+                    
+                    this.ctx.fillStyle = gradient;
+                    this.ctx.fillRect(pipe.x, pipe.y, pipe.width, pipe.height);
+                    
+                    // 管道边框
+                    this.ctx.strokeStyle = '#1E3A8A';
+                    this.ctx.lineWidth = 3;
+                    this.ctx.strokeRect(pipe.x, pipe.y, pipe.width, pipe.height);
+                    
+                    // 管道内壁高光
+                    this.ctx.fillStyle = 'rgba(100, 149, 237, 0.5)';
+                    this.ctx.fillRect(pipe.x + 5, pipe.y, pipe.width / 3, pipe.height);
+                });
+            }
+            
+            drawValves() {
+                this.valves.forEach(valve => {
+                    // 阀门底座
+                    this.ctx.fillStyle = '#B8860B';
+                    this.ctx.beginPath();
+                    this.ctx.arc(valve.x, valve.y, 20, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    // 阀门手柄
+                    this.ctx.strokeStyle = valve.open ? '#32CD32' : '#DC143C';
+                    this.ctx.lineWidth = 4;
+                    this.ctx.beginPath();
+                    if (valve.open) {
+                        this.ctx.moveTo(valve.x - 15, valve.y);
+                        this.ctx.lineTo(valve.x + 15, valve.y);
+                    } else {
+                        this.ctx.moveTo(valve.x, valve.y - 15);
+                        this.ctx.lineTo(valve.x, valve.y + 15);
+                    }
+                    this.ctx.stroke();
+                    
+                    // 中心点
+                    this.ctx.fillStyle = '#FFF';
+                    this.ctx.beginPath();
+                    this.ctx.arc(valve.x, valve.y, 5, 0, Math.PI * 2);
+                    this.ctx.fill();
+                });
+            }
+            
+            drawWaterSource() {
+                if (!this.waterSource) return;
+                
+                // 水龙头
+                const x = this.waterSource.x;
+                const y = this.waterSource.y;
+                const r = this.waterSource.radius;
+                
+                // 主体
+                this.ctx.fillStyle = '#C0C0C0';
+                this.ctx.beginPath();
+                this.ctx.arc(x, y, r, 0, Math.PI * 2);
+                this.ctx.fill();
+                
+                // 高光
+                this.ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                this.ctx.beginPath();
+                this.ctx.arc(x - 5, y - 5, r / 2, 0, Math.PI * 2);
+                this.ctx.fill();
+                
+                // 边框
+                this.ctx.strokeStyle = '#808080';
+                this.ctx.lineWidth = 3;
+                this.ctx.beginPath();
+                this.ctx.arc(x, y, r, 0, Math.PI * 2);
+                this.ctx.stroke();
+                
+                // 水滴指示
+                if (!this.waterReleased) {
+                    this.ctx.fillStyle = '#4FC3F7';
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(x, y + r + 5);
+                    this.ctx.quadraticCurveTo(x + 8, y + r + 15, x, y + r + 20);
+                    this.ctx.quadraticCurveTo(x - 8, y + r + 15, x, y + r + 5);
+                    this.ctx.fill();
+                }
+                
+                // 激活指示
+                if (this.waterSource.active) {
+                    this.ctx.strokeStyle = '#4FC3F7';
+                    this.ctx.lineWidth = 2;
+                    this.ctx.setLineDash([5, 5]);
+                    this.ctx.beginPath();
+                    this.ctx.arc(x, y, r + 10, 0, Math.PI * 2);
+                    this.ctx.stroke();
+                    this.ctx.setLineDash([]);
+                }
+            }
+            
+            drawTarget() {
+                if (!this.target) return;
+                
+                const t = this.target;
+                const fillRatio = Math.min(t.filled / t.targetFill, 1);
+                
+                // 浴缸主体
+                this.ctx.fillStyle = '#FFFFFF';
+                this.ctx.beginPath();
+                this.ctx.roundRect(t.x, t.y, t.width, t.height, 15);
+                this.ctx.fill();
+                
+                // 浴缸边框
+                this.ctx.strokeStyle = '#808080';
+                this.ctx.lineWidth = 3;
+                this.ctx.beginPath();
+                this.ctx.roundRect(t.x, t.y, t.width, t.height, 15);
+                this.ctx.stroke();
+                
+                // 水
+                if (fillRatio > 0) {
+                    const waterHeight = t.height * fillRatio;
+                    const gradient = this.ctx.createLinearGradient(t.x, t.y + t.height - waterHeight, t.x, t.y + t.height);
+                    gradient.addColorStop(0, '#4FC3F7');
+                    gradient.addColorStop(1, '#29B6F6');
+                    
+                    this.ctx.fillStyle = gradient;
+                    this.ctx.beginPath();
+                    
+                    // 水面波动效果
+                    const waveTime = Date.now() / 200;
+                    this.ctx.moveTo(t.x, t.y + t.height - waterHeight);
+                    
+                    for (let i = 0; i <= t.width; i += 5) {
+                        const waveY = Math.sin(waveTime + i * 0.1) * 2;
+                        this.ctx.lineTo(t.x + i, t.y + t.height - waterHeight + waveY);
+                    }
+                    
+                    this.ctx.lineTo(t.x + t.width, t.y + t.height);
+                    this.ctx.lineTo(t.x, t.y + t.height);
+                    this.ctx.closePath();
+                    this.ctx.fill();
+                }
+                
+                // 浴缸高光
+                this.ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                this.ctx.beginPath();
+                this.ctx.roundRect(t.x + 5, t.y + 5, t.width / 3, t.height - 10, 10);
+                this.ctx.fill();
+            }
+            
+            drawDucks() {
+                const time = Date.now() / 500;
+                
+                this.ducks.forEach(duck => {
+                    if (duck.collected) return;
+                    
+                    const x = duck.x;
+                    const y = duck.y + Math.sin(time + duck.floatOffset) * 3;
+                    const r = duck.radius;
+                    
+                    // 身体
+                    this.ctx.fillStyle = '#FFD700';
+                    this.ctx.beginPath();
+                    this.ctx.arc(x, y, r, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    // 身体高光
+                    this.ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+                    this.ctx.beginPath();
+                    this.ctx.arc(x - 3, y - 3, r / 2, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    // 眼睛
+                    this.ctx.fillStyle = '#000';
+                    this.ctx.beginPath();
+                    this.ctx.arc(x + 4, y - 3, 3, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    // 眼睛高光
+                    this.ctx.fillStyle = '#FFF';
+                    this.ctx.beginPath();
+                    this.ctx.arc(x + 5, y - 4, 1, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    // 嘴巴
+                    this.ctx.fillStyle = '#FF8C00';
+                    this.ctx.beginPath();
+                    this.ctx.ellipse(x + 12, y, 6, 4, 0, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    // 边框
+                    this.ctx.strokeStyle = '#DAA520';
+                    this.ctx.lineWidth = 2;
+                    this.ctx.beginPath();
+                    this.ctx.arc(x, y, r, 0, Math.PI * 2);
+                    this.ctx.stroke();
+                    
+                    // 光环效果
+                    const pulse = (Math.sin(time * 2) + 1) / 2;
+                    this.ctx.strokeStyle = `rgba(255, 215, 0, ${pulse * 0.3})`;
+                    this.ctx.lineWidth = 2;
+                    this.ctx.beginPath();
+                    this.ctx.arc(x, y, r + 5 + pulse * 3, 0, Math.PI * 2);
+                    this.ctx.stroke();
+                });
+            }
+            
+            drawParticles() {
+                this.particles.forEach(p => {
+                    // 水粒子主体
+                    const gradient = this.ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.radius);
+                    gradient.addColorStop(0, 'rgba(135, 206, 250, 0.9)');
+                    gradient.addColorStop(0.5, 'rgba(100, 149, 237, 0.8)');
+                    gradient.addColorStop(1, 'rgba(65, 105, 225, 0.6)');
+                    
+                    this.ctx.fillStyle = gradient;
+                    this.ctx.beginPath();
+                    this.ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                    this.ctx.fill();
+                    
+                    // 高光
+                    this.ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                    this.ctx.beginPath();
+                    this.ctx.arc(p.x - 1, p.y - 1, p.radius / 3, 0, Math.PI * 2);
+                    this.ctx.fill();
+                });
+            }
+            
+            update() {
+                if (this.gameState !== 'playing') return;
+                
+                if (this.waterReleased) {
+                    this.spawnWaterParticles();
+                    this.updateParticles();
+                    this.checkWinLose();
+                    this.updateUI();
+                }
+            }
+            
+            gameLoop() {
+                this.update();
+                this.draw();
+                requestAnimationFrame(() => this.gameLoop());
+            }
+        }
+        
+        // 启动游戏
+        window.addEventListener('load', () => {
+            new WaterGame();
+        });
+    </script>
+</body>
+</html>
